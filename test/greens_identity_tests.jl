@@ -221,7 +221,81 @@ using TestItems
             # now create meshes
             parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
             meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
-            AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
+            # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
+            println("Generated mesh!")
+            domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 12)
+            boundary_quadratures = [AdaptiveMeshSolver.getBoundaryQuadrature(mesh, 18) for mesh in meshes[2:end]]
+            f_vals = stack(laplacian_u.(AdaptiveMeshSolver.target_points(domain_quadratures)))
+
+            vol_pot = AdaptiveMeshSolver.adaptive_volume_potential(; 
+                op=op, 
+                source=domain_quadratures, 
+                compression=(method = :fmm, tol=1e-14)
+            )            
+            for i in 1:5
+                @time potentials = vol_pot * f_vals
+            end
+            @time potentials = vol_pot * f_vals
+            target = Vector{SVector{2, Float64}}()
+            multiplicative_terms = []
+            for (i, quadrature) in enumerate(domain_quadratures)
+                points = [SVector{2, Float64}(q.coords[1], q.coords[2]) for q in quadrature]
+                append!(target, points)
+            end
+            
+            for quad in boundary_quadratures
+                S, D = Inti.single_double_layer(;
+                    op,
+                    target,
+                    source = quad,
+                    compression = (method = :none, ), 
+                    correction = (method = :dim, target_location = :inside, maxdist = Inf)
+                )
+
+                γ₀u = map(q -> u(q.coords), quad)
+                γ₁u = map(q -> du(q.coords, q.normal), quad)
+                
+                contribution = S*γ₁u - D*γ₀u
+                potentials += contribution
+            end
+            errors = abs.(potentials - u.(target))
+            # @show errors[1:250]
+            # @show errors[81400:end]
+            @show maximum(errors)
+            @show argmax(errors)
+            @show errors[argmax(errors)]
+            @show target[argmax(errors)]
+            n = length(errors)
+            L2_error = sqrt(1/n * sum(errors.^2))
+            max_error = maximum(errors)
+            @show L2_error
+            @show max_error
+
+            # AdaptiveMeshSolver.showErrorMesh(meshes, target, errors)
+        end
+    end
+
+    function test_simple_quadtree_greens_third_identity_comparison()
+        @testset "Greens Third Identity, Comparison" begin
+            println("Starting test!")
+            σ = 0.06
+            op = Inti.Laplace(; dim=2)
+            x_0 = 0.5
+            y_0 = 0.0
+
+            # compute exact solution
+            u = (x) -> exp(-((x[1]-x_0)^2 + (x[2]-y_0)^2)/(2*σ^2))
+            du = (x, normal) -> dot((-(x[1]-x_0)/σ^2 * u(x), -(x[2]-y_0)/σ^2 * u(x)), normal)
+
+            laplacian_u = (x) -> (((x[1]-x_0)^2 + (x[2]-y_0)^2)/σ^4 - 2 / σ^2) * u(x)
+
+            # now create meshes
+            parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
+            meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
+            l1 = Inti.parametric_curve(x->SVector(cos(2pi*x), sin(2π * x)), 0.0, 1.0, labels = ["l₁"])
+            tri_mesh = Inti.meshgen(l1; meshsize = 0.05)
+            showMesh(tri_mesh)
+            # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
             println("Generated mesh!")
             domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 12)
             boundary_quadratures = [AdaptiveMeshSolver.getBoundaryQuadrature(mesh, 18) for mesh in meshes[2:end]]
@@ -291,4 +365,8 @@ end
 
 @testitem "Greens_Identity: Greens Third Identity, complex u" setup=[Greens_Identity] begin
     Greens_Identity.test_simple_quadtree_greens_third_identity_complex_forcing()
+end
+
+@testitem "Greens_Identity: Greens Third Identity, comparison" setup=[Greens_Identity] begin
+    Greens_Identity.test_simple_quadtree_greens_third_identity_comparison()
 end

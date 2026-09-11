@@ -170,7 +170,7 @@ for offset in [0.0]
     # end
 
     # set max dist to Inf, it doesn't matter (always gives back one triangle)
-    max_dist = Inf
+    max_dist = 0.1
     potentials = [0.0 for x in target]
     laplacian_points = [laplacian_u(q.coords) for q in domain_quadrature]
 
@@ -208,7 +208,7 @@ for offset in [0.0]
         target,
         source = boundary_quadrature,
         compression = (method = :none, ), 
-        correction = (method = :dim, target_location = :inside, maxdist = Inf)
+        correction = (method = :dim, target_location = :inside, maxdist = max_dist)
     )
     γ₀u = map(q -> u(q.coords), boundary_quadrature)
     γ₁u = map(q -> du(q.coords, q.normal), boundary_quadrature)
