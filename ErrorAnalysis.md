@@ -85,3 +85,18 @@ note - first application usually takes longer, has more allocations. Taking othe
 Increasing qorder further doesn't reduce max error but reduces L2 error, not by much tho
 
 error went up when triangle qorder went up???
+
+
+No Inti error (probably at least??), I had a few issues with my testing code
+Is the DIM correction defined when points are really close to unsmooth boundaries? these are the only points that consistently fail here (explains error spike near boundaries and internal boundary)
+Ideas:
+- Reduce triangle size near these points? (makes it worse)
+- Make corners locally smooth (this works very well but idk how to work this with the quadtree)
+- Realistically, expanding the boundary to estimate the layer potential is the play here (as mentioned a while back)
+  - and then it may be worth looking at the curved triangles for the outer boundary again to reduce this error
+
+more importantly: poster stuff!!
+- What should the poster look like / be organized like?
+- In what detail should I describe the intricacies? e.g. finer details of meshing algorithms, optimizations made to the volume potential solver, tests
+- Also results? Results are not the most concrete yet (not sure what this solver can compare to as of right now), what should this section look like? Compare against Inti solver??
+- If I send a poster in ~a week, could you critique it?

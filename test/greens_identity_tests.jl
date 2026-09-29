@@ -108,7 +108,7 @@ using TestItems
             parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
             meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
             # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5499999999999999, 0.275], [0.6875, 0.27499999999999997], [0.55, 0.4124999999999999], [0.6875, 0.4124999999999999]])
-            
+            AdaptiveMeshSolver.showMeshes(meshes)
             domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 17)
             f_vals = stack(laplacian_u.(AdaptiveMeshSolver.target_points(domain_quadratures)))
             vol_pot = AdaptiveMeshSolver.adaptive_volume_potential(; 
@@ -207,9 +207,9 @@ using TestItems
     function test_simple_quadtree_greens_third_identity_complex_forcing()
         @testset "Greens Third Identity, Complex u" begin
             println("Starting test!")
-            σ = 0.06
+            σ = 0.08
             op = Inti.Laplace(; dim=2)
-            x_0 = 0.5
+            x_0 = 0.0
             y_0 = 0.0
 
             # compute exact solution
@@ -222,8 +222,9 @@ using TestItems
             parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
             meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
             # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
+            AdaptiveMeshSolver.showMeshes(meshes)
             println("Generated mesh!")
-            domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 12)
+            domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 12, 30)
             boundary_quadratures = [AdaptiveMeshSolver.getBoundaryQuadrature(mesh, 18) for mesh in meshes[2:end]]
             f_vals = stack(laplacian_u.(AdaptiveMeshSolver.target_points(domain_quadratures)))
 
@@ -271,7 +272,7 @@ using TestItems
             @show L2_error
             @show max_error
 
-            # AdaptiveMeshSolver.showErrorMesh(meshes, target, errors)
+            AdaptiveMeshSolver.showErrorMesh(meshes, target, errors)
         end
     end
 

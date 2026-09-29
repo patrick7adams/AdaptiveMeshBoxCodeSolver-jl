@@ -33,7 +33,8 @@ struct geo_dom_data
     PARENT_DOM::NTuple{max_num_boundaries, Int32}
 end
 
-tol = 1e-14
+# tol = 1e-14
+tol = 8e-15
 
 function treeToCoords(x, y)
     # right now just converts to unit square. change later lol
@@ -108,6 +109,7 @@ function classifyQuad(quadrant, boundaries, orientations)
         if BiQ_cond || QiB_cond
             GEO = cut
             DOM = i
+            # but if all boundary points are in the quadrant, it is contains
             if all(BiQ[i])
                 GEO = contains
             end
@@ -137,41 +139,36 @@ function getParentData(quadrant)
     return GEO, DOM
 end
 
+function checkNearbyCorners(quad, h, point)
+    for k in 2:4
+        dist = distance(quad[k], point)
+        if dist < (1+delta)*h
+            return true
+        end
+    end
+    return false
+end
+
 function classifyQuadDomainClose(quadrant, boundaries)
     DOM = []
     quad = QuadToCoords(quadrant)
     max_quad_len = distance(quad[1], quad[3]) # corner to corner distance
+
     for (i, boundary) in enumerate(boundaries)
         # first, initial pass for the first quadrant point
         for (j, point) in enumerate(boundary)
             dist = distance(quad[1], point)
             # now calc h
             h = get_h(boundary, j)
-            # h = 0.19603428065912154
+            # end if close to boundary
             if dist < (1+delta)*h
                 push!(DOM, i)
                 break
             end
             # if the point is almost close to the quad, check the other corners
             if dist < (1+delta)*h + max_quad_len
-                found = false
-                for k in 2:4
-                    dist = distance(quad[k], point)
-                    if dist < (1+delta)*h
-                        # if P4estTypes.coordinates(quadrant) == (536870912, 805306368) && P4estTypes.level(quadrant) == 4
-                        #     println(quadrant)
-                        #     println((1+delta)*h)
-                        #     println(dist)
-                        #     println(point)
-                        #     println(quad)
-                        #     println(k)
-                        # end
-                        push!(DOM, i)
-                        found = true
-                        break
-                    end
-                end
-                if found
+                if checkNearbyCorners(quad, h, point)
+                    push!(DOM, i)
                     break
                 end
             end
@@ -228,14 +225,12 @@ function refinementStage(forest, treeid, quadrant)
             local_h = get_h(boundary, i)
             quad_h = distance(quad_coords[1], quad_coords[2])
             max_quad_h = distance(quad_coords[1], quad_coords[3])
-            if dist < (1+delta)*local_h + max_quad_h
-                if quad_h > (1+eps) * local_h
-                    if GEO == regular && dist < (1+delta)*local_h
-                        return true
-                    elseif GEO != regular
-                        return true
-                    end
-                end
+
+            # if the quad is close to the boundary and a similar size to the
+            # boundary discretization, then possibly refine
+            if ((dist < (1+delta)*local_h + max_quad_h) 
+                && (quad_h > (1+eps) * local_h))
+                return (GEO != regular || dist < (1+delta)*local_h)
             end
         end
     end
@@ -598,7 +593,7 @@ function showGeoQuadtreeMesh(meshes, forest)
         showsegments = true,
         color= :red,
         axis = (aspect = DataAspect(),),
-        figure = (; size = (400, 400)),
+        figure = (; size = (1000, 1000)),
     )
     
     color_vals = [0.8, 0.5, 0, 0.2, 1]
@@ -727,7 +722,7 @@ function refinementTriangleStage(triangle, quad_points, func, Qw, R, degs, Iorde
     return abs_sum > 1e-1 && rel_sum > 1e-1
 end
 
-function generateMesh(surf, boundary_splines, linetags, func, Iorder, maxiter = 5)
+function generateMesh(surf, boundary_splines, boundary_corners, linetags, func, Iorder, maxiter = 5)
     qorder = Inti.TRIANGLE_VR_IORDER_TO_QORDER[Iorder]
     num_points_per_quad = Inti.TRIANGLE_VR_ORDER_TO_NPTS[qorder]
     qrule = Inti.TRIANGLE_VR_QRULES[num_points_per_quad]
@@ -756,6 +751,7 @@ function generateMesh(surf, boundary_splines, linetags, func, Iorder, maxiter = 
     # for tag in linetags
     #     gmsh.model.mesh.setTransfiniteCurve(tag, 2)
     # end
+    
     gmsh.model.addPhysicalGroup(1, boundary_splines, -1, "Boundary")
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", curvature_size)
     gmsh.model.mesh.removeDuplicateNodes()
@@ -830,30 +826,36 @@ function generateMesh(surf, boundary_splines, linetags, func, Iorder, maxiter = 
         gmsh.model.mesh.field.setNumber(bg_field, "ViewTag", size_field)
         gmsh.model.mesh.field.setAsBackgroundMesh(bg_field)
     end
-
+    corner_mesh_size = 0.01
+    # if length(boundary_corners) > 1
+    #     gmsh.model.mesh.setSize([(0, pt) for pt in boundary_corners], corner_mesh_size)
+    # end
+    gmsh.model.mesh.generate(2)
     mesh = Inti.import_mesh(; dim=2)
     return mesh
 end
 
 function createBoundaryStripMeshes(boundary_associations, internal_points, parametrizations, func, Iorder)
     function getCurve(i)
-        splines = createSplines(parametrizations[i])
-        return gmsh.model.occ.addCurveLoop(splines), splines
+        splines, corners = createSplines(parametrizations[i])
+        return gmsh.model.occ.addCurveLoop(splines), splines, corners
     end
 
     iter = 1
     meshes = []
     gmsh.clear()
     boundary_splines = Vector{Int32}()
+    boundary_corners = Vector{Int32}()
     surfaces = Vector{Int32}()
     linetags = Vector{Int32}()
 
     external_associations = [association for association in boundary_associations if 1 in association]
     internal_associations = [association for association in boundary_associations if !(1 in association)]
     
-    boundary_curve, splines = getCurve(1)
+    boundary_curve, splines, corners = getCurve(1)
     push!(surfaces, boundary_curve)
     push!(boundary_splines, splines...)
+    push!(boundary_corners, corners...)
 
     for (i, association) in enumerate(external_associations)
         internal_curve_loop, internal_linetags = createCurveLoop(internal_points[i])
@@ -861,28 +863,30 @@ function createBoundaryStripMeshes(boundary_associations, internal_points, param
         push!(surfaces, internal_curve_loop)
         for j in association
             j != 1 || continue
-            curve, splines = getCurve(j)
+            curve, splines, corners = getCurve(j)
             push!(surfaces, curve)
             push!(boundary_splines, splines...)
+            push!(boundary_corners, corners...)
         end
     end
-    msh = generateMesh(surfaces, boundary_splines, linetags, func, Iorder)
+    msh = generateMesh(surfaces, boundary_splines, boundary_corners, linetags, func, Iorder)
     push!(meshes, msh)
     gmsh.clear()
     for (i, association) in enumerate(internal_associations)
         boundary_splines = Vector{Int32}()
+        boundary_corners = Vector{Int32}()
         surfaces = Vector{Int32}()
         linetags = Vector{Int32}()
         
         internal_curve_loop, internal_linetags = createCurveLoop(internal_points[i+length(external_associations)])
         append!(linetags, internal_linetags)
-
         for j in association
-            curve, splines = getCurve(j)
+            curve, splines, corners = getCurve(j)
             push!(surfaces, curve)
             push!(boundary_splines, splines...)
+            push!(boundary_corners, corners...)
         end
-        msh = generateMesh([internal_curve_loop, surfaces...], boundary_splines, linetags, func, Iorder, maxiter = 15)
+        msh = generateMesh([internal_curve_loop, surfaces...], boundary_splines, boundary_corners, linetags, func, Iorder, maxiter = 15)
         push!(meshes, msh)
         gmsh.clear()
     end
@@ -911,9 +915,10 @@ function get_circle_radius(p1::Tuple{Float64, Float64}, p2::Tuple{Float64, Float
     return e1_dist*e2_dist*e3_dist / (4*area)
 end
 
-function createSplines(parametrizations::Vector{Function}; num_points::Int64 = 16)::Vector{Int32}
+function createSplines(parametrizations::Vector{Function}; num_points::Int64 = 256)::Tuple{Vector{Int32}, Vector{Int32}}
     first_point_tag = -1
     splines = Vector{Int32}()
+    corner_points = Vector{Int32}() # points where one parametrization meets the next; geometric corners
     for (j, func) in enumerate(parametrizations)
         points = getBoundaryPoints(func, num_points)
         # println("-----")
@@ -928,19 +933,22 @@ function createSplines(parametrizations::Vector{Function}; num_points::Int64 = 1
             push!(point_tags, point_tag)
             # println(point)
         end
+        push!(corner_points, point_tags[1])
         if j == length(parametrizations)
             push!(point_tags, first_point_tag)
             # println(point_tags)
         else
-            push!(point_tags, gmsh.model.occ.addPoint(func(1.0)..., 0.0))
+            closing_tag = gmsh.model.occ.addPoint(func(1.0)..., 0.0)
+            push!(point_tags, closing_tag)
+            push!(corner_points, closing_tag)
         end
             # there are parametrizations that follow this one, should be connected in series
         # println(point_tags)
         spline = gmsh.model.occ.addSpline(point_tags)
-        
+
         push!(splines, spline)
     end
-    return splines
+    return splines, corner_points
 end
 
 function initializeMeshVariables(parametrizations::Vector{Vector{Function}}, forcing_func::Function)
@@ -962,7 +970,7 @@ function initializeMeshVariables(parametrizations::Vector{Vector{Function}}, for
             error("Parametrization ", i, " is not closed! start value ", parametrizations[i][1](0.0), " is not equal to end value ", parametrizations[i][end](1.0), "!")
         end
         boundary_points = Vector{Tuple{Float64, Float64}}()
-        splines = createSplines(parametrizations[i])
+        splines, _ = createSplines(parametrizations[i])
         gmsh.model.occ.synchronize()
         gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", curvature_size)
         gmsh.model.mesh.generate(1)
@@ -1070,6 +1078,8 @@ function createQuadtreeMesh(parametrizations::Vector{Vector{Function}}, forcing_
     end
 
     meshes = [quad_mesh, boundary_strip_meshes...]
+
+    showGeoQuadtreeMesh(meshes, forest)
 
     gmsh.clear()
     gmsh.finalize()
