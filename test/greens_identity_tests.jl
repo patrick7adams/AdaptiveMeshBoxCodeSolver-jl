@@ -292,9 +292,11 @@ using TestItems
             # now create meshes
             parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
             meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
-            l1 = Inti.parametric_curve(x->SVector(cos(2pi*x), sin(2π * x)), 0.0, 1.0, labels = ["l₁"])
+            l1 = Inti.parametric_curve(x->SVector(cos(2pi*x), sin(2π * x)), 0.0, 1.0, labels = ["Boundary"])
             tri_mesh = Inti.meshgen(l1; meshsize = 0.05)
-            showMesh(tri_mesh)
+            @show l1
+            @show tri_mesh
+            AdaptiveMeshSolver.showMesh(tri_mesh)
             # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
             println("Generated mesh!")
             domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 12)
