@@ -119,7 +119,7 @@ function showMeshes(meshes)
     println("Showing combined mesh!!!")
     quadtree_dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, meshes[1])
     quadtree_mesh = view(meshes[1], quadtree_dom)
-    fig, ax, plt = plot(quadtree_mesh; strokewidth = 1, axis = (aspect = DataAspect(),), figure=(; size = (1000, 1000)))
+    fig = viz(quadtree_mesh; segmentsize = 1, showsegments = true, axis = (aspect = DataAspect(),), figure=(; size = (1000, 1000)))
     for mesh in meshes[2:end]
         strip_dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, mesh)
         # strip_boundary = get_boundary(mesh)
@@ -128,8 +128,8 @@ function showMeshes(meshes)
         strip_dom_mesh = view(mesh, strip_dom)
         strip_boundary_mesh = view(mesh, strip_boundary)
 
-        plot!(strip_dom_mesh; strokewidth = 1)
-        plot!(strip_boundary_mesh; color = :red, strokewidth = 1)
+        viz!(strip_dom_mesh; segmentsize = 1, showsegments = true)
+        viz!(strip_boundary_mesh; color = :red, segmentsize = 1, showsegments = true)
     end
     display(fig)
 end
