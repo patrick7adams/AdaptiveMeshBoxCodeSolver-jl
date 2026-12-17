@@ -266,6 +266,8 @@ using TestItems
             @show argmax(errors)
             @show errors[argmax(errors)]
             @show target[argmax(errors)]
+            @show length(target)
+            @show length([x for x in Inti.elements(meshes[1])])
             n = length(errors)
             L2_error = sqrt(1/n * sum(errors.^2))
             max_error = maximum(errors)
@@ -279,9 +281,9 @@ using TestItems
     function test_simple_quadtree_greens_third_identity_comparison()
         @testset "Greens Third Identity, Comparison" begin
             println("Starting test!")
-            σ = 0.06
+            σ = 0.08
             op = Inti.Laplace(; dim=2)
-            x_0 = 0.5
+            x_0 = 0.0
             y_0 = 0.0
 
             # compute exact solution
@@ -291,56 +293,74 @@ using TestItems
             laplacian_u = (x) -> (((x[1]-x_0)^2 + (x[2]-y_0)^2)/σ^4 - 2 / σ^2) * u(x)
 
             # now create meshes
-            parametrizations::Vector{Vector{Function}} = [[(x) -> (cos(x*2*pi), sin(x*2*pi))]]
-            meshes = AdaptiveMeshSolver.createQuadtreeMesh(parametrizations, laplacian_u, false)
-            l1 = Inti.parametric_curve(x->SVector(cos(2pi*x), sin(2π * x)), 0.0, 1.0, labels = ["Boundary"])
-            tri_mesh = Inti.meshgen(l1; meshsize = 0.05)
-            @show l1
-            @show tri_mesh
-            AdaptiveMeshSolver.showMesh(tri_mesh)
-            # AdaptiveMeshSolver.showMesh(meshes[1], [[0.5500000000000002, -0.06875], [0.5671875000000001, -0.06875], [0.5500000000000002, -0.05156250000000009], [0.5671875000000001, -0.05156250000000009]])
+            # Inti.meshgen on a parametric curve only meshes the 1D curve (no triangles),
+            # so the unit disk is triangulated with gmsh instead
+            meshsize = 0.01
+            gmsh.initialize()
+            gmsh.option.setNumber("General.Verbosity", 2)
+            gmsh.model.occ.addDisk(0.0, 0.0, 0.0, 1.0, 1.0)
+            gmsh.model.occ.synchronize()
+            gmsh.option.setNumber("Mesh.MeshSizeMax", meshsize)
+            gmsh.model.mesh.generate(2)
+            gmsh.model.mesh.setOrder(2) # curved triangles so the boundary matches the circle
+            tri_mesh = Inti.import_mesh(; dim=2)
+            gmsh.finalize()
             println("Generated mesh!")
-            domain_quadratures = AdaptiveMeshSolver.AdaptiveQuadrature(meshes, 8, 12)
-            boundary_quadratures = [AdaptiveMeshSolver.getBoundaryQuadrature(mesh, 18) for mesh in meshes[2:end]]
-            f_vals = stack(laplacian_u.(AdaptiveMeshSolver.target_points(domain_quadratures)))
 
-            vol_pot = AdaptiveMeshSolver.adaptive_volume_potential(; 
-                op=op, 
-                source=domain_quadratures, 
-                compression=(method = :fmm, tol=1e-14)
-            )            
+            # domain + boundary of the triangle mesh
+            Ω = Inti.Domain(e -> Inti.geometric_dimension(e) == 2, tri_mesh)
+
+            # visualize the triangle mesh (each triangle edge sampled through the element map)
+            function show_tri_mesh(msh, dom, meshsize)
+                Mk = AdaptiveMeshSolver.CairoMakie
+                fig = Mk.Figure(; size = (1000, 1000))
+                ax = Mk.Axis(fig[1, 1]; aspect = Mk.DataAspect(), title = "Triangle mesh, meshsize = $meshsize")
+                ref_edges = [(s -> SVector(s, 0.0)), (s -> SVector(1.0 - s, s)), (s -> SVector(0.0, 1.0 - s))]
+                for el in Inti.elements(Inti.view(msh, dom))
+                    for edge in ref_edges
+                        pts = [Mk.Point2f(el(edge(s))...) for s in range(0.0, 1.0; length = 6)]
+                        Mk.lines!(ax, pts; color = :black, linewidth = 0.5)
+                    end
+                end
+                Mk.save(joinpath(@__DIR__, "..", "nice_outputs", "comparison_tri_mesh.png"), fig)
+                display(fig)
+            end
+            # show_tri_mesh(tri_mesh, Ω, meshsize)
+
+            Γ = Inti.boundary(Ω)
+            domain_quadrature = Inti.Quadrature(Inti.view(tri_mesh, Ω); qorder = 8)
+            boundary_quadrature = Inti.Quadrature(Inti.view(tri_mesh, Γ); qorder = 18)
+
+            target = [SVector{2, Float64}(q.coords[1], q.coords[2]) for q in domain_quadrature]
+            f_vals = [laplacian_u(q.coords) for q in domain_quadrature]
+
+            vol_pot = Inti.volume_potential(;
+                op,
+                target,
+                source = domain_quadrature,
+                compression = (method = :fmm, tol = 1e-14),
+                correction = (method = :dim, target_location = :inside, maxdist = 0.1)
+            )
+            # >>> VOLUME POTENTIAL OPERATOR APPLICATION <<<
+            # (Inti's Laplace kernel satisfies ΔG = -δ, so u = Sγ₁u - Dγ₀u - V[Δu])
+            @time potentials = -(vol_pot * f_vals)
             for i in 1:5
-                @time potentials = vol_pot * f_vals
+                @time potentials = -(vol_pot * f_vals)
             end
-            @time potentials = vol_pot * f_vals
-            target = Vector{SVector{2, Float64}}()
-            multiplicative_terms = []
-            for (i, quadrature) in enumerate(domain_quadratures)
-                points = [SVector{2, Float64}(q.coords[1], q.coords[2]) for q in quadrature]
-                append!(target, points)
-            end
-            
-            for quad in boundary_quadratures
-                S, D = Inti.single_double_layer(;
-                    op,
-                    target,
-                    source = quad,
-                    compression = (method = :none, ), 
-                    correction = (method = :dim, target_location = :inside, maxdist = Inf)
-                )
 
-                γ₀u = map(q -> u(q.coords), quad)
-                γ₁u = map(q -> du(q.coords, q.normal), quad)
-                
-                contribution = S*γ₁u - D*γ₀u
-                potentials += contribution
-            end
+            S, D = Inti.single_double_layer(;
+                op,
+                target,
+                source = boundary_quadrature,
+                compression = (method = :fmm, tol = 1e-14),
+                correction = (method = :dim, target_location = :inside, maxdist = 0.1)
+            )
+            γ₀u = map(q -> u(q.coords), boundary_quadrature)
+            γ₁u = map(q -> du(q.coords, q.normal), boundary_quadrature)
+            potentials += S*γ₁u - D*γ₀u
+
             errors = abs.(potentials - u.(target))
-            # @show errors[1:250]
-            # @show errors[81400:end]
-            @show maximum(errors)
             @show argmax(errors)
-            @show errors[argmax(errors)]
             @show target[argmax(errors)]
             n = length(errors)
             L2_error = sqrt(1/n * sum(errors.^2))
@@ -370,6 +390,6 @@ end
     Greens_Identity.test_simple_quadtree_greens_third_identity_complex_forcing()
 end
 
-@testitem "Greens_Identity: Greens Third Identity, comparison" setup=[Greens_Identity] begin
+@testitem "Greens_Identity: Greens Third Identity, Comparison" setup=[Greens_Identity] begin
     Greens_Identity.test_simple_quadtree_greens_third_identity_comparison()
 end

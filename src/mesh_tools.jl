@@ -45,30 +45,61 @@ function showErrorMesh(meshes, quadrature_points, errors)
     xs, ys = ([q[i] for q in quadrature_points] for i in 1:2)
     colors = log10.(errors .+ 1e-16)
 
-    fig, ax, plt = tricontourf(
-        xs, ys, colors; 
-        colormap = :inferno, 
-        levels = 20, 
-        axis = (aspect = DataAspect(),), 
-        figure = (; size = (1000, 1000))
+    points = [SVector{2,Float64}(x, y) for (x, y) in zip(xs, ys)]
+    tree = NearestNeighbors.KDTree(points)
+    k = 6
+
+    function interp_color(gx, gy)
+        idxs, dists = NearestNeighbors.knn(tree, SVector{2,Float64}(gx, gy), k)
+        if dists[1] < 1e-12
+            return colors[idxs[1]]
+        end
+        weights = 1 ./ dists .^ 16
+        return sum(weights .* colors[idxs]) / sum(weights)
+    end
+
+    positions = Point2f[]
+    vertex_colors = Float64[]
+    faces = GeometryBasics.TriangleFace{Int}[]
+    for mesh in meshes
+        dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, mesh)
+        dom_mesh = @views mesh[dom]
+        for e in Inti.elements(dom_mesh)
+            verts = [(v[1], v[2]) for v in Inti.vertices(e)]
+            base = length(positions)
+            for (cx, cy) in verts
+                push!(positions, Point2f(cx, cy))
+                push!(vertex_colors, interp_color(cx, cy))
+            end
+            for i in 2:(length(verts) - 1)
+                push!(faces, GeometryBasics.TriangleFace(base + 1, base + i, base + i + 1))
+            end
+        end
+    end
+
+    fig = Figure(size = (600, 600))
+    ax = Axis(fig[1, 1]; aspect = DataAspect())
+    mesh!(
+        ax, positions, faces;
+        color = vertex_colors,
+        colormap = :inferno,
+        colorrange = (minimum(colors), maximum(colors)),
+        shading = NoShading,
     )
     Colorbar(fig[1, 2]; colormap = :inferno, colorrange = (minimum(colors), maximum(colors)), label = "log_{10} of error")
-    
-    display(fig)
-
-    return
-
-    plot!(quadtree_mesh; strokewidth = 1, color = (:gray, 0.0), shading = NoShading)
+    # display(fig)
+    # return
+    viz!(quadtree_mesh; color = :gray, alpha = 0.0, showsegments = true, segmentsize = 1)
 
     for mesh in meshes[2:end]
         strip_dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, mesh)
         strip_boundary = get_boundary(mesh)
 
-        strip_dom_mesh = view(mesh, strip_dom)
-        strip_boundary_mesh = view(mesh, strip_boundary)
+        strip_dom_mesh = @views mesh[strip_dom]
+        strip_boundary_mesh = @views mesh[strip_boundary]
 
-        plot!(strip_dom_mesh; strokewidth = 1, color = (:gray, 0.0), shading = NoShading)
-        plot!(strip_boundary_mesh; color = :red, strokewidth = 1)
+        viz!(strip_dom_mesh; color = :gray, alpha = 0.0, showsegments = true, segmentsize = 1)
+        viz!(strip_boundary_mesh; color = :red, segmentsize = 2)
     end
 
     display(fig)
@@ -119,7 +150,13 @@ function showMeshes(meshes)
     println("Showing combined mesh!!!")
     quadtree_dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, meshes[1])
     quadtree_mesh = view(meshes[1], quadtree_dom)
-    fig = viz(quadtree_mesh; segmentsize = 1, showsegments = true, axis = (aspect = DataAspect(),), figure=(; size = (1000, 1000)))
+    fig = viz(quadtree_mesh; 
+        segmentsize = 1, 
+        showsegments = true, 
+        # axis = (aspect = DataAspect(), xticklabelsvisible = false, yticklabelsvisible = false), 
+        axis = (aspect = DataAspect(), ),
+        figure=(; size = (1000, 1000))
+        )
     for mesh in meshes[2:end]
         strip_dom = Inti.Domain((e) -> Inti.geometric_dimension(e) == 2, mesh)
         # strip_boundary = get_boundary(mesh)
@@ -129,7 +166,7 @@ function showMeshes(meshes)
         strip_boundary_mesh = view(mesh, strip_boundary)
 
         viz!(strip_dom_mesh; segmentsize = 1, showsegments = true)
-        viz!(strip_boundary_mesh; color = :red, segmentsize = 1, showsegments = true)
+        viz!(strip_boundary_mesh; color = :red, segmentsize = 3, showsegments = true)
     end
     display(fig)
 end

@@ -33,8 +33,8 @@ struct geo_dom_data
     PARENT_DOM::NTuple{max_num_boundaries, Int32}
 end
 
-# tol = 1e-14
-tol = 8e-15
+tol = 1e-14
+# tol = 8e-15
 
 function treeToCoords(x, y)
     # right now just converts to unit square. change later lol
@@ -587,31 +587,42 @@ function showGeoQuadtreeMesh(meshes, forest)
     println("Showing GEO Quadtree mesh!")
     geometries = createMeshByGeoFromQuadtree(forest)
     boundary_meshes = [view(mesh, get_boundary(mesh)) for mesh in meshes[2:end]]
-    fig = viz(
+    fig = Figure(size = (1000, 1000))
+    ax = Axis(fig[1, 1]; aspect = DataAspect(), xticklabelsvisible = false, yticklabelsvisible = false)
+    viz!(
         boundary_meshes[1];
         segmentsize = 1,
         showsegments = true,
         color= :red,
-        axis = (aspect = DataAspect(),),
-        figure = (; size = (1000, 1000)),
+        # axis = (aspect = DataAspect(),),
+        # figure = (; size = (1000, 1000)),
     )
     
+    
     color_vals = [0.8, 0.5, 0, 0.2, 1]
+    legend_vals = ["Regular", "Cut", "Contains", "Outside", "Null"]
     for i = 1:num_boundaries
         push!(color_vals, 0.8 - i*(0.2)/num_boundaries)
+        push!(legend_vals, string("Regular, boundary ", i))
     end
+    legend_elements = []
+    legend_labels = []
     colorfier = Colorfy.Colorfier(color_vals)
     colors = Colorfy.colors(colorfier)
     # println(geometries)
     for i in 1:length(geometries)
         if length(geometries[i]) > 0
+            push!(legend_elements, PolyElement(color = colors[i], strokecolor = :black, strokewidth = 1))
+            push!(legend_labels, legend_vals[i])
             viz!(geometries[i]; color=colors[i], showsegments = true, segmentsize = 1)
         end
     end
     for boundary_mesh in boundary_meshes
         println("Showing a boundary")
         viz!(boundary_mesh; color = :red, segmentsize = 1)
-    end
+    end    
+    axislegend(ax, legend_elements, legend_labels, "GEO Labels", position = :rt; labelsize=30)
+
     display(fig)
 end
 
